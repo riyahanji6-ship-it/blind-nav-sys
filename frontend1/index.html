@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drishti — Blind Navigation</title>
+
+  <!-- App stylesheet -->
+  <link rel="stylesheet" href="css/style.css" />
+
+  <!-- Third-party libraries -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.35.0/tabler-icons.min.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+  <!-- Firebase data layer (ES module, deferred automatically) -->
+  <script type="module" src="js/firebase.js"></script>
+</head>
+<body>
+<div class="app">
+
+<!-- =========================================
+     SCREEN 1 — GET STARTED
+========================================= -->
+<section class="screen active" id="s-start">
+  <div class="page-center">
+    <div class="spacer"></div>
+    <div class="icon-ring"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></div>
+    <h1 class="title-main" id="tx-splash-title">Navigate<br>with confidence</h1>
+    <p class="title-sub" id="tx-splash-sub">Smart camera guidance, hazard alerts<br>and voice assistance — all in one app</p>
+    <div class="spacer"></div>
+    <button class="btn-blue" onclick="go('s-name')">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg> <span id="tx-get-started">Get started</span>
+    </button>
+    <button class="btn-outline" onclick="go('s-home')" id="tx-have-account">I already have an account</button>
+  </div>
+</section>
+
+<!-- =========================================
+     SCREEN 2 — NAME ENTRY
+========================================= -->
+<section class="screen" id="s-name">
+  <div class="back-btn back-btn-float" onclick="go('s-start')"><i class="ti ti-arrow-left"></i></div>
+  <div class="page-center">
+    <div class="step-dots">
+      <div class="dot on"></div>
+      <div class="dot"></div>
+    </div>
+    <h1 class="title-small" id="tx-name-q">What should we call you?</h1>
+    <p class="title-sub" id="tx-name-sub">Type your name, or switch to voice</p>
+
+    <div class="mode-tabs">
+      <div class="mode-tab on" id="tab-type" onclick="nameMode('type')" id="tx-type"><svg class='icon' viewBox='0 0 24 24' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='6' width='20' height='12' rx='2'/><path d='M6 10h0M10 10h0M14 10h0M18 10h0M6 14h12'/></svg> Type</div>
+      <div class="mode-tab"    id="tab-speak" onclick="nameMode('speak')" id="tx-speak"><svg class='icon' viewBox='0 0 24 24' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z'/><path d='M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M9 22h6'/></svg> Speak</div>
+    </div>
+
+    <!-- Type mode -->
+    <div id="mode-type">
+      <input class="name-input" id="name-input"
+        type="text"
+        placeholder="Enter your name"
+        oninput="updateContinueBtn()"
+      />
+    </div>
+
+    <!-- Voice mode -->
+    <div id="mode-speak" class="hidden">
+      <div class="mic-wrap">
+        <div class="mic-outer" id="mic-outer" onclick="voiceListen()">
+          <div class="mic-inner"><svg class='icon' viewBox='0 0 24 24' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z'/><path d='M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M9 22h6'/></svg></div>
+        </div>
+        <p class="mic-label" id="mic-label" id="tx-tap-speak">Tap mic and say your name</p>
+      </div>
+    </div>
+
+    <div class="spacer"></div>
+    <button class="btn-blue" id="continue-btn" onclick="confirmName()">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg> <span id="tx-continue">Continue</span>
+    </button>
+    <button class="btn-outline" onclick="skipName()" id="tx-skip">Skip for now</button>
+  </div>
+</section>
+
+<!-- =========================================
+     SCREEN 3 — WELCOME
+========================================= -->
+<section class="screen" id="s-welcome">
+  <div class="back-btn back-btn-float" onclick="go('s-name')"><i class="ti ti-arrow-left"></i></div>
+  <div class="page-center">
+    <div class="step-dots">
+      <div class="dot"></div>
+      <div class="dot on"></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="success-ring"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg></div>
+    <p class="title-light" id="tx-welcome-comma">Welcome,</p>
+    <h1 class="title-welcome" id="welcome-name">there</h1>
+    <p class="title-sub" id="tx-welcome-sub">You're all set. The app will guide you<br>with voice and live alerts as you move.</p>
+    <div class="spacer"></div>
+    <button class="btn-blue" onclick="go('s-home')">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg> <span id="tx-go-home">Go to home</span>
+    </button>
+  </div>
+</section>
+
+<!-- =========================================
+     SCREEN 4 — HOME
+========================================= -->
+<section class="screen" id="s-home">
+
+  <div class="home-header">
+    <div class="home-header-row">
+      <div>
+        <div class="home-greeting" id="home-greeting">Good morning</div>
+        <div class="home-name" id="home-name">Friend</div>
+      </div>
+      <div class="avatar" id="home-avatar">F</div>
+    </div>
+    <div class="status-pill">
+      <div class="status-dot"></div>
+      <span id="tx-camera-active">Camera active · AI ready</span>
+    </div>
+  </div>
+
+  <!-- Camera card -->
+  <div class="cam-card">
+    <div class="cam-viewport">
+      <video id="cam-video" autoplay playsinline muted webkit-playsinline></video>
+      <canvas id="cam-canvas" style="display:none;"></canvas>
+      <div class="cam-grid"></div>
+      <div class="cam-corner tl"></div>
+      <div class="cam-corner tr"></div>
+      <div class="cam-corner bl"></div>
+      <div class="cam-corner br"></div>
+      <!-- detect-tag overlays removed — labels shown in alert card below instead -->
+      <div class="cam-pill" id="cam-pill">LIVE VIEW</div>
+
+      <!-- OCR overlay: shown when in text mode -->
+      <div id="ocr-overlay" style="display:none;position:absolute;left:0;right:0;bottom:0;background:linear-gradient(to top, #0a0c10ee, #0a0c1000);flex-direction:column;align-items:center;justify-content:flex-end;gap:10px;padding:20px 16px 16px;">
+        <div id="ocr-spinner" style="display:none;flex-direction:column;align-items:center;gap:8px;">
+          <svg style="width:32px;height:32px;animation:spin 1s linear infinite;color:#3a5cf5;" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>
+          <span style="color:#fff;font-size:12px;font-weight:600;">Reading text…</span>
+        </div>
+        <div id="ocr-result-box" style="display:none;background:#fff;border-radius:10px;padding:12px 14px;max-width:100%;text-align:center;">
+          <div style="font-size:11px;color:#5b5f6e;margin-bottom:4px;text-transform:uppercase;letter-spacing:0.08em;">Text found</div>
+          <div id="ocr-result-text" style="font-size:15px;font-weight:600;color:#14161f;line-height:1.55;max-height:180px;overflow-y:auto;"></div>
+          <div style="margin-top:8px;display:flex;gap:8px;justify-content:center;">
+            <div onclick="speakOcrResult()" style="background:#3a5cf5;color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;">🔊 Read again</div>
+            <div onclick="dismissOcr()" style="background:#eef0f5;color:#353948;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;">✕ Close</div>
+          </div>
+        </div>
+        <div id="ocr-no-text" style="display:none;text-align:center;">
+          <div style="font-size:28px;">🔍</div>
+          <div style="color:#fff;font-size:13px;margin-top:6px;">No text detected</div>
+          <div style="color:#8a8e9c;font-size:11px;margin-top:4px;">Point camera at text and try again</div>
+          <div onclick="dismissOcr()" style="margin-top:10px;background:#ffffff20;color:#fff;border-radius:8px;padding:6px 14px;font-size:12px;cursor:pointer;display:inline-block;">Close</div>
+        </div>
+      </div>
+
+      <!-- Currency overlay: shown when in currency mode -->
+      <div id="currency-overlay" style="display:none;position:absolute;left:0;right:0;bottom:0;background:linear-gradient(to top, #0a0c10ee, #0a0c1000);flex-direction:column;align-items:center;justify-content:flex-end;gap:10px;padding:20px 16px 16px;">
+        <div id="currency-spinner" style="display:none;flex-direction:column;align-items:center;gap:8px;">
+          <svg style="width:32px;height:32px;animation:spin 1s linear infinite;color:#3a5cf5;" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>
+          <span style="color:#fff;font-size:12px;font-weight:600;">Scanning currency…</span>
+        </div>
+        <div id="currency-result-box" style="display:none;background:#fff;border-radius:10px;padding:12px 14px;max-width:100%;text-align:center;">
+          <div id="currency-result-label" style="font-size:11px;color:#5b5f6e;margin-bottom:4px;text-transform:uppercase;letter-spacing:0.08em;">Detected</div>
+          <div id="currency-result-text" style="font-size:20px;font-weight:700;color:#14161f;line-height:1.4;"></div>
+          <div id="currency-result-sub" style="font-size:11px;color:#8a8e9c;margin-top:2px;"></div>
+          <div style="margin-top:8px;display:flex;gap:8px;justify-content:center;">
+            <div onclick="speakCurrencyResult()" style="background:#3a5cf5;color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;">🔊 Read again</div>
+            <div onclick="dismissCurrency()" style="background:#eef0f5;color:#353948;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;">✕ Close</div>
+          </div>
+        </div>
+        <div id="currency-no-result" style="display:none;text-align:center;">
+          <div style="font-size:28px;">💵</div>
+          <div style="color:#fff;font-size:13px;margin-top:6px;">No currency detected</div>
+          <div style="color:#8a8e9c;font-size:11px;margin-top:4px;">Hold the note or coin flat, fill the frame, and try again</div>
+          <div onclick="dismissCurrency()" style="margin-top:10px;background:#ffffff20;color:#fff;border-radius:8px;padding:6px 14px;font-size:12px;cursor:pointer;display:inline-block;">Close</div>
+        </div>
+      </div>
+
+      <!-- Color overlay: shown when in color mode -->
+      <div id="color-overlay" style="display:none;position:absolute;left:0;right:0;bottom:0;background:linear-gradient(to top, #0a0c10ee, #0a0c1000);flex-direction:column;align-items:center;justify-content:flex-end;gap:10px;padding:20px 16px 16px;">
+        <div id="color-spinner" style="display:none;flex-direction:column;align-items:center;gap:8px;">
+          <svg style="width:32px;height:32px;animation:spin 1s linear infinite;color:#3a5cf5;" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>
+          <span style="color:#fff;font-size:12px;font-weight:600;">AI analyzing color…</span>
+        </div>
+        <div id="color-result-box" style="display:none;background:#fff;border-radius:10px;padding:12px 14px;max-width:100%;text-align:center;">
+          <div style="font-size:11px;color:#5b5f6e;margin-bottom:4px;text-transform:uppercase;letter-spacing:0.08em;">AI color analysis</div>
+          <div style="display:flex;align-items:center;justify-content:center;gap:8px;">
+            <span id="color-result-swatch" style="width:20px;height:20px;border-radius:50%;border:1px solid #dcdfe6;display:inline-block;flex-shrink:0;"></span>
+            <div id="color-result-text" style="font-size:16px;font-weight:700;color:#14161f;line-height:1.35;text-align:left;"></div>
+          </div>
+          <div id="color-result-sub" style="font-size:11px;color:#8a8e9c;margin-top:6px;line-height:1.4;"></div>
+          <div style="margin-top:8px;display:flex;gap:8px;justify-content:center;">
+            <div onclick="speakColorResult()" style="background:#3a5cf5;color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;">🔊 Read again</div>
+            <div onclick="dismissColor()" style="background:#eef0f5;color:#353948;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;">✕ Close</div>
+          </div>
+        </div>
+        <div id="color-no-result" style="display:none;text-align:center;">
+          <div style="font-size:28px;">🎨</div>
+          <div style="color:#fff;font-size:13px;margin-top:6px;">No color detected</div>
+          <div style="color:#8a8e9c;font-size:11px;margin-top:4px;">Hold the camera close to the surface and try again</div>
+          <div onclick="dismissColor()" style="margin-top:10px;background:#ffffff20;color:#fff;border-radius:8px;padding:6px 14px;font-size:12px;cursor:pointer;display:inline-block;">Close</div>
+        </div>
+      </div>
+
+    </div>
+    <div class="cam-actions">
+      <div class="cam-btn on" id="cam-detect" onclick="camMode('detect')">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg> <span id="tx-detect">Detect</span>
+      </div>
+      <div class="cam-btn" id="cam-text" onclick="camMode('text')">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg> <span id="tx-read-text">Read text</span>
+      </div>
+      <div class="cam-btn" id="cam-currency" onclick="camMode('currency')">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h0M18 12h0"/></svg> <span id="tx-currency">Currency</span>
+      </div>
+      <div class="cam-btn" id="cam-color" onclick="camMode('color')">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.4-.3-.4-.5-.9-.5-1.4 0-1.1.9-2 2-2h2.4c1.9 0 3.6-1.7 3.6-3.6C21 6.1 17 2 12 2Z"/></svg> <span id="tx-color">Color</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scene analysis + live hazards share the same card column alignment -->
+  <div class="analysis-stack">
+    <div id="scene-caption-bar" class="analysis-card scene-card" style="display:none;">
+      <div class="analysis-card-label">
+        <span id="tx-scene-found-label">Scene analysis</span>
+      </div>
+      <div id="scene-result-text" class="analysis-card-text">Describing scene…</div>
+    </div>
+
+    <div id="live-alert-list" class="analysis-alerts">
+      <div class="live-card" id="live-card-0">
+        <div class="live-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9.5 17H2.5L12 3Z"/><path d="M12 10v4M12 17h0"/></svg></div>
+        <div>
+          <div class="live-text" id="live-alert-text">Step detected ahead</div>
+          <div class="live-sub" id="live-alert-sub">0.4 m · tap camera card for details</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick access -->
+  <div class="sec-label" id="tx-quick-access">Quick access</div>
+  <div class="mod-grid">
+    <div class="mod-card" onclick="go('s-navigate')">
+      <div class="mod-icon blue"><i class="ti ti-route-2"></i></div>
+      <div class="mod-title" id="tx-navigation">Navigation</div>
+      <div class="mod-sub" id="tx-nav-sub">Smart path & directions</div>
+    </div>
+    <div class="mod-card" onclick="go('s-navigate')">
+      <div class="mod-icon teal"><i class="ti ti-steering-wheel"></i></div>
+      <div class="mod-title" id="tx-transport">Transport</div>
+      <div class="mod-sub" id="tx-transport-sub">Bus & train assist</div>
+    </div>
+    <div class="mod-card" onclick="go('s-help')">
+      <div class="mod-icon amber"><i class="ti ti-bulb"></i></div>
+      <div class="mod-title" id="tx-help">Help</div>
+      <div class="mod-sub" id="tx-help-sub">Guide & tutorial</div>
+    </div>
+    <div class="mod-card" onclick="go('s-finder')">
+      <div class="mod-icon green"><i class="ti ti-search"></i></div>
+      <div class="mod-title" id="tx-finder">Object Finder</div>
+      <div class="mod-sub" id="tx-finder-sub">Say it, we'll find it</div>
+    </div>
+    <div class="mod-card" onclick="go('s-about')">
+      <div class="mod-icon pink"><i class="ti ti-info-circle"></i></div>
+      <div class="mod-title" id="tx-about">About us</div>
+      <div class="mod-sub" id="tx-about-sub">Project & team info</div>
+    </div>
+    <div class="mod-card" onclick="go('s-sos')">
+      <div class="mod-icon red"><i class="ti ti-alert-triangle"></i></div>
+      <div class="mod-title" id="tx-sos-title">SOS</div>
+      <div class="mod-sub" id="tx-sos-sub">Emergency alert</div>
+    </div>
+  </div>
+
+  <div class="nav-spacer"></div>
+</section>
+
+<!-- =========================================
+     SCREEN 4B — OBJECT FINDER
+========================================= -->
+<section class="screen" id="s-finder">
+  <div class="topbar">
+    <div class="back-btn" onclick="leaveFinder()"><i class="ti ti-arrow-left"></i></div>
+    <div class="topbar-title" id="tx-finder-title">Object Finder</div>
+  </div>
+
+  <!-- Camera card (reuses the same live MJPEG feed as Home) -->
+  <div class="cam-card">
+    <div class="cam-viewport">
+      <video id="finder-video" autoplay playsinline muted
+        style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#0a0c10;"></video>
+      <div class="cam-grid"></div>
+      <div class="cam-corner tl"></div>
+      <div class="cam-corner tr"></div>
+      <div class="cam-corner bl"></div>
+      <div class="cam-corner br"></div>
+      <div class="cam-pill" id="finder-pill">READY</div>
+    </div>
+  </div>
+
+  <!-- Currently searching for -->
+  <div class="finder-target-pill" id="finder-target-pill" style="display:none;">
+    <div>
+      <div class="lbl" id="tx-finder-searching">Searching for</div>
+      <div class="val" id="finder-target-name">—</div>
+    </div>
+    <div class="clear" onclick="clearFinderTarget()">✕ <span id="tx-finder-clear">Clear</span></div>
+  </div>
+
+  <!-- Guidance card -->
+  <div class="finder-guide">
+    <div class="finder-arrow-wrap" id="finder-arrow-wrap">
+      <svg id="finder-arrow-icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </div>
+    <div>
+      <div class="finder-status-text" id="finder-status-text">Tell me what to find</div>
+      <div class="finder-status-sub" id="finder-status-sub">Tap the mic and say an object, e.g. "find my bottle"</div>
+    </div>
+  </div>
+
+  <!-- Text search bar (type an item instead of speaking) -->
+  <div style="margin:14px 16px 6px;display:flex;gap:8px;align-items:center;">
+    <div style="flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:11px 14px;display:flex;align-items:center;gap:10px;">
+      <span style="font-size:18px;color:var(--text-faint);flex-shrink:0;"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span>
+      <input type="text" id="finder-search-input" placeholder="Type an object, e.g. bottle"
+        style="background:transparent;border:none;outline:none;color:var(--text);flex:1;font-size:14px;"
+        onkeypress="if(event.key==='Enter') handleFinderSearch()"
+        oninput="document.getElementById('finder-search-clear').style.display = this.value ? 'block' : 'none';"
+        autocomplete="off"
+      >
+      <span id="finder-search-clear" onclick="clearFinderSearchInput()" style="display:none;font-size:18px;color:var(--text-faint);cursor:pointer;flex-shrink:0;">✕</span>
+    </div>
+    <button onclick="handleFinderSearch()" aria-label="Search" style="background:var(--accent);color:#fff;border:none;border-radius:50%;width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg></button>
+  </div>
+
+  <!-- Mic control -->
+  <div class="finder-mic-wrap">
+    <button class="finder-mic" id="finder-mic-btn" onclick="toggleFinderListening()">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M9 22h6"/></svg>
+    </button>
+    <div class="finder-mic-label" id="finder-mic-label">Tap and speak the object's name</div>
+  </div>
+
+  <!-- Quick-pick common items -->
+  <div class="sec-label" id="tx-finder-common">Or pick a common item</div>
+  <div class="finder-chipbar" id="finder-chipbar">
+    <div class="finder-chip" onclick="setFinderTargetFromChip('phone')">📱 Phone</div>
+    <div class="finder-chip" onclick="setFinderTargetFromChip('bottle')">🍶 Bottle</div>
+    <div class="finder-chip" onclick="setFinderTargetFromChip('bag')">🎒 Bag</div>
+    <div class="finder-chip" onclick="setFinderTargetFromChip('chair')">🪑 Chair</div>
+    <div class="finder-chip" onclick="setFinderTargetFromChip('cup')">🥤 Cup</div>
+    <div class="finder-chip" onclick="setFinderTargetFromChip('remote')">📺 Remote</div>
+    <div class="finder-chip" onclick="setFinderTargetFromChip('book')">📖 Book</div>
+    <div class="finder-chip" onclick="setFinderTargetFromChip('laptop')">💻 Laptop</div>
+  </div>
+
+  <div class="finder-note" id="tx-finder-note">
+    Object Finder recognizes common everyday items (phone, bottle, bag, chair, cup, remote, book, laptop, and similar). Small or uncommon items like keys may not always be detected — try holding them near a recognized object, or slowly pan the camera around the area.
+  </div>
+
+  <div class="nav-spacer"></div>
+</section>
+
+<!-- =========================================
+     SCREEN 5 — NAVIGATE: CHOOSE DESTINATION
+========================================= -->
+<section class="screen" id="s-navigate">
+  <div class="topbar">
+    <div class="back-btn" onclick="go('s-home')"><i class="ti ti-arrow-left"></i></div>
+    <div class="topbar-title" id="tx-where-to">Where to?</div>
+  </div>
+
+  <!-- Search bar + button -->
+  <div style="margin:0 16px 6px;display:flex;gap:8px;align-items:center;position:relative;">
+    <div style="flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:11px 14px;display:flex;align-items:center;gap:10px;position:relative;">
+      <span style="font-size:18px;color:var(--text-faint);flex-shrink:0;"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span>
+      <input type="text" id="search-input" placeholder="Search any destination"
+        style="background:transparent;border:none;outline:none;color:var(--text);flex:1;font-size:14px;"
+        onkeypress="if(event.key==='Enter') handleSearch()"
+        oninput="onSearchInput(this.value)"
+        onfocus="showRecentSearches()"
+        onblur="setTimeout(hideRecentSearches,160)"
+        autocomplete="off"
+      >
+      <span id="search-clear" onclick="clearSearchInput()" style="display:none;font-size:18px;color:var(--text-faint);cursor:pointer;flex-shrink:0;">✕</span>
+      <span style="font-size:18px;color:var(--text-faint);cursor:pointer;flex-shrink:0;" onclick="voiceSearch()"><svg class='icon' viewBox='0 0 24 24' fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z'/><path d='M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M9 22h6'/></svg></span>
+    </div>
+    <button onclick="handleSearch()" aria-label="Search" style="background:var(--accent);color:#fff;border:none;border-radius:50%;width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg></button>
+  </div>
+
+  <!-- Recent searches dropdown -->
+  <div id="recent-dropdown" style="display:none;margin:0 16px 10px;background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.1);z-index:200;position:relative;">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px 6px;">
+      <span style="font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.1em;">Recent Searches</span>
+      <span onclick="clearAllRecent()" style="font-size:11px;color:var(--accent-lt);cursor:pointer;font-weight:600;">Clear all</span>
+    </div>
+    <div id="recent-list"></div>
+  </div>
+
+  <!-- Search loading indicator -->
+  <div id="search-loading" style="display:none;margin:0 16px 10px;background:var(--accent-bg);border:1px solid #3a5cf540;border-radius:12px;padding:12px 16px;font-size:13px;color:var(--accent-lt);display:none;align-items:center;gap:10px;">
+    <svg class="icon" style="animation:spin 1s linear infinite;width:18px;height:18px;" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>
+    <span>Searching for location…</span>
+  </div>
+
+  <div class="sec-label" id="tx-nearby">Nearby</div>
+  <div class="nearby-grid">
+    <div class="nearby-item" onclick="openNearbyCategory('hospital','Hospital')">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 22V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v18"/><path d="M18 12h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2h2"/><path d="M12 6v4M10 8h4M10 14h4M10 18h4"/></svg>
+      <span id="tx-nearby-hospital">Hospital</span>
+    </div>
+    <div class="nearby-item" onclick="openNearbyCategory('pharmacy','Pharmacy')">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg>
+      <span id="tx-nearby-pharmacy">Pharmacy</span>
+    </div>
+    <div class="nearby-item" onclick="openNearbyCategory('police','Police')">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+      <span id="tx-nearby-police">Police</span>
+    </div>
+    <div class="nearby-item" onclick="openNearbyCategory('atm','ATM')">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+      <span id="tx-nearby-atm">ATM</span>
+    </div>
+    <div class="nearby-item" onclick="openNearbyCategory('bus_stop','Bus Stop')">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17h16M4 17a2 2 0 1 0 4 0M16 17a2 2 0 1 0 4 0M4 17V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10M4 11h16"/></svg>
+      <span id="tx-nearby-bus">Bus Stop</span>
+    </div>
+    <div class="nearby-item" onclick="openNearbyCategory('food','Food')">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7a2 2 0 0 0 2 2v0a2 2 0 0 0 2-2V2M5 2v20M19 2c-1.7 0-3 1.8-3 5v3a2 2 0 0 0 2 2h1v10"/></svg>
+      <span id="tx-nearby-food">Food</span>
+    </div>
+  </div>
+
+  <div class="nearby-result-card" id="nearby-result-card" style="display:none;">
+    <div class="nearby-result-header">
+      <span class="nearby-result-title" id="nearby-result-title">NEARBY</span>
+      <span class="nearby-result-close" onclick="closeNearbyResult()">✕</span>
+    </div>
+    <div id="nearby-result-body"></div>
+  </div>
+
+  <div class="sec-label" id="tx-saved-places">Saved places</div>
+  <div class="dest-list" id="saved-places-list">
+    <div class="dest-item" onclick="openSavedPlace('home','Home')">
+      <div class="dest-icon saved"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5M5 10v10h14V10"/></svg></div>
+      <div>
+        <div class="dest-name" id="tx-home-place">Home</div>
+        <div class="dest-sub" id="saved-home-sub">Tap to set your location</div>
+      </div>
+      <span class="dest-edit" onclick="event.stopPropagation();resetSavedPlace('home','Home')" title="Change">✎</span>
+      <span class="dest-arrow">›</span>
+    </div>
+    <div class="dest-item" onclick="openSavedPlace('college','Polytechnic College')">
+      <div class="dest-icon saved"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9l9-5 9 5v12M3 21h18M9 21v-6h6v6"/></svg></div>
+      <div>
+        <div class="dest-name">Polytechnic College</div>
+        <div class="dest-sub" id="saved-college-sub">Tap to set your location</div>
+      </div>
+      <span class="dest-edit" onclick="event.stopPropagation();resetSavedPlace('college','Polytechnic College')" title="Change">✎</span>
+      <span class="dest-arrow">›</span>
+    </div>
+  </div>
+
+  <div class="sec-label" id="tx-recent">Recent searches</div>
+  <div class="dest-list" id="recent-places-list">
+    <div style="padding:14px;font-size:12px;color:var(--text-faint);">Loading recent trips…</div>
+  </div>
+
+  <div class="nav-spacer"></div>
+</section>
+
+<!-- =========================================
+     SCREEN 6 — ACTIVE ROUTE
+========================================= -->
+<section class="screen" id="s-route">
+
+  <div class="nav-cam-strip" id="nav-cam-strip">
+    <video id="nav-cam-video" autoplay playsinline muted></video>
+    <div class="nav-cam-pill" id="tx-hazard-watch">👁 Hazard watch</div>
+  </div>
+
+  <div class="route-instruction-banner">
+    <div class="route-instruction-icon">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor" style="width:22px;height:22px;">
+        <circle cx="13" cy="4" r="2"/><path d="M14 8 9 9l-2 7M13 8l3 4-1 6M9 9l-3 2v5M6 21h4"/>
+      </svg>
+    </div>
+    <div>
+      <div class="route-instruction-text" id="tx-turn-right">Calculating route...</div>
+      <div class="route-instruction-sub"><span id="tx-next-turn">Next turn</span></div>
+    </div>
+  </div>
+
+  <div class="map-area" style="position:relative;">
+    <div id="leaflet-map" style="width:100%; height:100%;"></div>
+
+    <div class="route-pill-row">
+      <div class="route-pill">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"><path d="M4 12h16M4 6h16M4 18h16"/></svg>
+        <span id="route-meters-pill">–</span> m
+      </div>
+      <div class="route-pill">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        <span id="route-minutes-pill">–</span> min
+      </div>
+    </div>
+
+    <div class="map-back" onclick="go('s-navigate')" style="z-index:500;"><i class="ti ti-arrow-left"></i></div>
+    <div class="map-recenter-btn" onclick="recenterMap()" aria-label="Recenter map"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div>
+  </div>
+
+  <div class="route-panel">
+    <div class="route-sheet-header">
+      <div class="route-sheet-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-7.4 7-12a7 7 0 1 0-14 0c0 4.6 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg></div>
+      <div>
+        <div class="route-sheet-name" id="route-dest-name">City Hospital, Gate 2</div>
+        <div class="route-sheet-sub" id="tx-accessible-route">Accessible route · updated now</div>
+      </div>
+    </div>
+
+    <div class="route-stats">
+      <div class="route-stat">
+        <div class="route-stat-val" id="route-meters">420</div>
+        <div class="route-stat-lbl" id="tx-meters">Remaining</div>
+      </div>
+      <div class="route-stat">
+        <div class="route-stat-val" id="route-minutes">6</div>
+        <div class="route-stat-lbl" id="tx-minutes">Min left</div>
+      </div>
+      <div class="route-stat">
+        <div class="route-stat-val" id="route-turns">2</div>
+        <div class="route-stat-lbl" id="tx-turns">Turns</div>
+      </div>
+    </div>
+
+    <div class="route-upcoming-link" onclick="var d=document.getElementById('route-upcoming-detail');d.classList.toggle('open');">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor" style="width:16px;height:16px;"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      Show upcoming turns
+    </div>
+    <div class="route-upcoming-detail" id="route-upcoming-detail"></div>
+
+    <div class="route-actions-v2">
+      <button class="route-btn-main-v2" id="voice-btn" onclick="toggleVoice()">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg> <span id="tx-voice-guidance">Voice guidance on</span>
+      </button>
+      <div class="route-btn-end-v2" onclick="endRoute()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></div>
+    </div>
+  </div>
+  <div class="nav-spacer"></div>
+</section>
+
+<!-- =========================================
+     SCREEN — SOS EMERGENCY
+========================================= -->
+<section class="screen" id="s-sos">
+  <div class="topbar">
+    <div class="back-btn" onclick="go('s-home')"><i class="ti ti-arrow-left"></i></div>
+    <div class="topbar-title" id="tx-emergency-sos">Emergency SOS</div>
+  </div>
+  <div class="sos-wrap">
+    <div class="sos-pulse-ring" onclick="triggerSOS()" aria-label="Send SOS alert">
+      <div class="sos-inner"><div class="sos-icon"><i class="ti ti-alert-triangle"></i></div><div class="sos-label">SOS</div></div>
+    </div>
+    <p class="sos-hint" id="tx-sos-hint">Press the button to send an emergency alert with your current location to your saved contact.</p>
+    <div class="sos-location-card" id="sos-location-card">
+      <div class="loc-label" id="tx-alert-sent">Alert sent</div>
+      <div class="loc-val" id="tx-location-shared">Location shared with your contact.</div>
+      <button class="sos-reveal-btn" id="tx-show-coords" onclick="revealSOSCoords()">Show my exact coordinates</button>
+      <div id="sos-coords-full" style="display:none;">
+        <div class="loc-val" id="sos-coords" style="margin-top:8px;">—</div>
+        <a id="sos-maps-link" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-size:12px;margin-top:8px;display:none;">Open in Google Maps</a>
+      </div>
+    </div>
+    <div class="sos-triggered" id="sos-triggered-box">
+      <div class="sos-triggered-text" id="tx-sos-alert-sent-title">🚨 SOS Alert Sent!</div>
+      <div class="sos-triggered-sub" id="tx-stay-calm">Stay calm. Your location has been shared.</div>
+    </div>
+    <div class="sos-contact-row">
+      <input class="sos-contact-input" id="sos-contact" type="tel" maxlength="15" placeholder="Emergency contact number" autocomplete="tel"/>
+      <button class="sos-save-btn" id="tx-save" onclick="saveSosContact()">Save</button>
+    </div>
+  </div>
+  <div class="nav-spacer"></div>
+</section>
+
+<!-- =========================================
+     SCREEN 7 — HISTORY
+========================================= -->
+<section class="screen" id="s-history">
+  <div class="topbar">
+    <div class="topbar-title" id="tx-activity-history">Activity history</div>
+  </div>
+
+  <div class="hist-tabs">
+    <div class="hist-tab on" data-panel="hist-all"     onclick="histTab(this)" id="tx-all">All</div>
+    <div class="hist-tab"    data-panel="hist-routes"  onclick="histTab(this)" id="tx-routes">Routes</div>
+    <div class="hist-tab"    data-panel="hist-alerts"  onclick="histTab(this)" id="tx-alerts">Alerts</div>
+    <div class="hist-tab"    data-panel="hist-text"    onclick="histTab(this)" id="tx-text-scans">Text scans</div>
+  </div>
+
+  <!-- ALL -->
+  <div id="hist-all">
+    <div style="padding:20px;text-align:center;color:var(--text-faint);font-size:13px;">Loading activity…</div>
+  </div>
+
+  <!-- ROUTES -->
+  <div id="hist-routes" class="hidden">
+    <div style="padding:20px;text-align:center;color:var(--text-faint);font-size:13px;">Loading routes…</div>
+  </div>
+
+  <!-- ALERTS -->
+  <div id="hist-alerts" class="hidden">
+    <div style="padding:20px;text-align:center;color:var(--text-faint);font-size:13px;">Loading alerts…</div>
+  </div>
+
+  <!-- TEXT SCANS -->
+  <div id="hist-text" class="hidden">
+    <div class="hist-stats">
+      <div class="hist-stat-box">
+        <div class="hist-stat-val" id="text-scans-week-val">0</div>
+        <div class="hist-stat-lbl" id="tx-scans-week">Scans this week</div>
+      </div>
+      <div class="hist-stat-box">
+        <div class="hist-stat-val" id="text-saved-later-val">0</div>
+        <div class="hist-stat-lbl" id="tx-saved-later">Saved for later</div>
+      </div>
+    </div>
+    <div id="hist-text-list"></div>
+  </div>
+
+  <div class="nav-spacer"></div>
+</section>
+
+<!-- =========================================
+     SCREEN 8 — SETTINGS
+========================================= -->
+<section class="screen" id="s-settings">
+  <div class="topbar">
+    <div class="topbar-title" id="tx-settings">Settings</div>
+  </div>
+
+  <div class="profile-row">
+    <div class="profile-avatar" id="settings-avatar">F</div>
+    <div>
+      <div class="profile-name" id="settings-name">Friend</div>
+      <div class="profile-sub" id="tx-edit-profile">Edit profile · preferences</div>
+    </div>
+    <span style="margin-left:auto;color:var(--text-faint);font-size:18px;">›</span>
+  </div>
+
+  <div class="sec-label" id="tx-voice-alerts">Voice & alerts</div>
+  <div class="setting-group">
+    <div class="setting-row">
+      <span class="setting-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></span>
+      <div>
+        <div class="setting-label" id="tx-voice-label">Voice alerts</div>
+        <div class="setting-sub" id="tx-voice-sub">Speak hazards automatically</div>
+      </div>
+      <div class="toggle on" id="toggle-voice" onclick="flipToggle(this)"></div>
+    </div>
+    <div class="setting-row" onclick="cycleSpeed()">
+      <span class="setting-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg></span>
+      <div>
+        <div class="setting-label" id="tx-speed">Speech speed</div>
+        <div class="setting-sub" id="speed-sub">Normal</div>
+      </div>
+      <div class="setting-right"><span id="speed-val">Normal</span> ›</div>
+    </div>
+    <div class="setting-row" onclick="go('s-language')">
+      <span class="setting-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg></span>
+      <div>
+        <div class="setting-label" id="tx-language">Language</div>
+        <div class="setting-sub" id="tx-lang-sub">App and voice language</div>
+      </div>
+      <div class="setting-right"><span id="lang-right">English</span> ›</div>
+    </div>
+  </div>
+
+  <div class="sec-label" id="tx-detection">Detection</div>
+  <div class="setting-group">
+    <div class="setting-row">
+      <span class="setting-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-2h6l2 2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="14" r="3.5"/></svg></span>
+      <div>
+        <div class="setting-label" id="tx-auto-cam">Auto-start camera</div>
+        <div class="setting-sub" id="tx-auto-sub">Begin scanning on app open</div>
+      </div>
+      <div class="toggle on" onclick="flipToggle(this)"></div>
+    </div>
+    <div class="setting-row">
+      <span class="setting-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16 16 3l5 5L8 21H3v-5Z"/><path d="m13 6 2 2M10 9l2 2M7 12l2 2"/></svg></span>
+      <div>
+        <div class="setting-label" id="tx-sensitivity">Hazard sensitivity</div>
+        <div class="setting-sub" id="tx-sens-sub">Distance threshold for alerts</div>
+      </div>
+      <div class="setting-right" id="tx-high">High ›</div>
+    </div>
+    <div class="setting-row">
+      <span class="setting-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M10 18h4"/></svg></span>
+      <div>
+        <div class="setting-label" id="tx-vibration">Vibration feedback</div>
+        <div class="setting-sub" id="tx-vib-sub">Vibrate on close obstacles</div>
+      </div>
+      <div class="toggle off" onclick="flipToggle(this)"></div>
+    </div>
+  </div>
+
+  <div class="sec-label" id="tx-general">General</div>
+  <div class="setting-group">
+    <div class="setting-row" onclick="go('s-sos')">
+      <span class="setting-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg></span>
+      <div><div class="setting-label" id="tx-emergency-sos-row">Emergency SOS</div><div class="setting-sub" id="tx-sos-row-sub">Set contact & trigger alert</div></div>
+      <span style="margin-left:auto;color:var(--text-faint);">›</span>
+    </div>
+    <div class="setting-row" onclick="go('s-navigate')">
+      <span class="setting-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17h16M4 17a2 2 0 1 0 4 0M16 17a2 2 0 1 0 4 0M4 17V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10M4 11h16"/><circle cx="8" cy="17" r="0"/></svg></span>
+      <div><div class="setting-label" id="tx-transport-prefs">Transport preferences</div></div>
+      <span style="margin-left:auto;color:var(--text-faint);">›</span>
+    </div>
+    <div class="setting-row" onclick="go('s-help')">
+      <span class="setting-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.4 2.3c-.9.4-1.4 1.2-1.4 2.2v.3M12 17h0"/></svg></span>
+      <div><div class="setting-label" id="tx-help-tutorial">Help & tutorial</div></div>
+      <span style="margin-left:auto;color:var(--text-faint);">›</span>
+    </div>
+    <div class="setting-row" onclick="go('s-about')">
+      <span class="setting-icon">ℹ️</span>
+      <div><div class="setting-label" id="tx-about-app">About app</div></div>
+      <span style="margin-left:auto;color:var(--text-faint);">›</span>
+    </div>
+    <div class="setting-row" onclick="resetApp()">
+      <span class="setting-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15.5-6.3M21 12a9 9 0 0 1-15.5 6.3"/><path d="M21 3v6h-6M3 21v-6h6"/></svg></span>
+      <div><div class="setting-label" id="tx-reset">Reset / change name</div></div>
+      <span style="margin-left:auto;color:var(--text-faint);">›</span>
+    </div>
+  </div>
+  <div class="nav-spacer"></div>
+</section>
+
+<!-- =========================================
+     SCREEN 9 — LANGUAGE
+========================================= -->
+<section class="screen" id="s-language">
+  <div class="topbar">
+    <div class="back-btn" onclick="go('s-settings')"><i class="ti ti-arrow-left"></i></div>
+    <div class="topbar-title" id="tx-choose-lang">Choose language</div>
+  </div>
+
+  <p class="lang-hint" id="tx-lang-hint">This changes the app's text and voice alerts.</p>
+
+  <div class="lang-list">
+    <div class="lang-item on" data-lang="en" onclick="setLang('en')">
+      <div class="lang-letter">A</div>
+      <div>
+        <div class="lang-name">English</div>
+        <div class="lang-eng">English (India)</div>
+      </div>
+      <span class="lang-check"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg></span>
+    </div>
+    <div class="lang-item" data-lang="hi" onclick="setLang('hi')">
+      <div class="lang-letter">अ</div>
+      <div>
+        <div class="lang-name">हिन्दी</div>
+        <div class="lang-eng">Hindi</div>
+      </div>
+      <span class="lang-check"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg></span>
+    </div>
+    <div class="lang-item" data-lang="mr" onclick="setLang('mr')">
+      <div class="lang-letter">म</div>
+      <div>
+        <div class="lang-name">मराठी</div>
+        <div class="lang-eng">Marathi</div>
+      </div>
+      <span class="lang-check"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg></span>
+    </div>
+  </div>
+
+  <div class="nav-spacer"></div>
+</section>
+
+<!-- =========================================
+     SCREEN 10 — HELP
+========================================= -->
+<section class="screen" id="s-help">
+  <div class="topbar">
+    <div class="back-btn" onclick="go('s-settings')"><i class="ti ti-arrow-left"></i></div>
+    <div class="topbar-title" id="tx-help-page">Help & tutorial</div>
+  </div>
+
+  <div class="help-list">
+    <div class="help-card">
+      <div class="help-icon blue"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>️</div>
+      <div>
+        <div class="help-title" id="tx-h1-title">Live hazard detection</div>
+        <div class="help-text" id="tx-h1-text">Point your phone forward. The camera card on Home shows objects and obstacles around you in real time, with distance shown for each one.</div>
+      </div>
+    </div>
+    <div class="help-card">
+      <div class="help-icon amber"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg></div>
+      <div>
+        <div class="help-title" id="tx-h2-title">Reading text aloud</div>
+        <div class="help-text" id="tx-h2-text">Tap "Read text" on the camera card to scan signs, room numbers and notices. The app reads them out loud automatically.</div>
+      </div>
+    </div>
+    <div class="help-card">
+      <div class="help-icon green"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></div>
+      <div>
+        <div class="help-title" id="tx-h3-title">Voice alerts</div>
+        <div class="help-text" id="tx-h3-text">Tap "Speak" anytime to hear the current alert again. The floating mic button also lets you ask the assistant anything.</div>
+      </div>
+    </div>
+    <div class="help-card">
+      <div class="help-icon teal"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg></div>
+      <div>
+        <div class="help-title" id="tx-h4-title">Navigation & transport</div>
+        <div class="help-text" id="tx-h4-text">Go to Navigate, choose or speak a destination, and follow turn-by-turn voice guidance. Nearby bus stops and stations are shown too.</div>
+      </div>
+    </div>
+    <div class="help-card">
+      <div class="help-icon pink"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></div>
+      <div>
+        <div class="help-title" id="tx-h5-title">Activity history</div>
+        <div class="help-text" id="tx-h5-text">All your past routes, alerts and scanned text are saved under History, grouped by day. Filter by type using the tabs at the top.</div>
+      </div>
+    </div>
+    <div class="help-card">
+      <div class="help-icon blue"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg></div>
+      <div>
+        <div class="help-title" id="tx-h6-title">Change language</div>
+        <div class="help-text" id="tx-h6-text">Go to Settings → Language to switch between English, Hindi and Marathi. Both the app text and voice alerts will change.</div>
+      </div>
+    </div>
+    <div class="help-card">
+      <div class="help-icon green"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M9 22h6"/></svg></div>
+      <div>
+        <div class="help-title" id="tx-h7-title">Hands-free voice assistant</div>
+        <div class="help-text" id="tx-h7-text">Tap the floating mic button once to turn it on — after that it listens on its own, no more tapping needed. Try: "go to navigation and search for a place" (or just say the place name once you're on the Navigate screen), "start currency recognition", "identify the color", "read text", "find my phone", "turn on/off voice alerts", "speak slower/faster", "switch to Hindi". Say "what can I say" for the full list, or "stop listening" to pause it.</div>
+      </div>
+    </div>
+    <div class="help-card">
+      <div class="help-icon red"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg></div>
+      <div>
+        <div class="help-title" id="tx-help-sos-title">Emergency SOS</div>
+        <div class="help-text" id="tx-help-sos-text">Press SOS and your GPS location is sent via SMS to your saved contact immediately.</div>
+      </div>
+    </div>
+  </div>
+  <div class="nav-spacer"></div>
+</section>
+
+<!-- =========================================
+     SCREEN 11 — ABOUT
+========================================= -->
+<section class="screen" id="s-about">
+  <div class="topbar">
+    <div class="back-btn" onclick="go('s-settings')"><i class="ti ti-arrow-left"></i></div>
+    <div class="topbar-title" id="tx-about-page">About us</div>
+  </div>
+
+  <div class="about-hero">
+    <div class="icon-ring" style="margin-bottom:14px;"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>️</div>
+    <div class="about-app-name">Drishti</div>
+    <div class="about-tagline" id="tx-about-tagline">Navigate with confidence</div>
+  </div>
+
+  <div class="about-section">
+    <div class="about-section-title" id="tx-about-project-title">About the project</div>
+    <p class="about-text" id="tx-about-project-text">
+      This app is a final-year diploma project designed to assist visually impaired individuals
+      with everyday navigation. Using the phone's camera, the app detects obstacles, recognizes
+      text such as signs and notices, and provides real-time voice guidance to help users move
+      safely and independently.
+    </p>
+  </div>
+
+  <div class="about-section">
+    <div class="about-section-title" id="tx-features-title">Key features</div>
+    <div class="feature-list">
+      <div class="feature-item"><div class="feature-dot"></div><span id="tx-f1">AI-based object & hazard detection</span></div>
+      <div class="feature-item"><div class="feature-dot"></div><span id="tx-f2">Text-to-speech for signs & notices</span></div>
+      <div class="feature-item"><div class="feature-dot"></div><span id="tx-f3">Voice alerts for nearby obstacles</span></div>
+      <div class="feature-item"><div class="feature-dot"></div><span id="tx-f4">Smart navigation & route guidance</span></div>
+      <div class="feature-item"><div class="feature-dot"></div><span id="tx-f5">Public transport assistance</span></div>
+      <div class="feature-item"><div class="feature-dot"></div><span id="tx-f6">Multilingual: English, Hindi, Marathi</span></div>
+      <div class="feature-item"><div class="feature-dot"></div><span id="tx-feat-sos">Emergency SOS with GPS location</span></div>
+    </div>
+  </div>
+
+  <div class="about-section">
+    <div class="about-section-title" id="tx-dev-title">Developed by</div>
+    <div class="dev-card">
+      <div class="dev-avatar">👨‍💻</div>
+      <div>
+        <div class="dev-name" id="tx-dev-name">Final Year Diploma Student</div>
+        <div class="dev-sub" id="tx-dev-sub">Department of Computer Engineering</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="about-version" id="tx-version">Version 1.0.0</div>
+  <div class="nav-spacer"></div>
+</section>
+
+<!-- =========================================
+     BOTTOM NAV
+========================================= -->
+<nav class="bottom-nav hidden" id="bottom-nav">
+  <div class="bnav-item on" data-screen="s-home" onclick="go('s-home')">
+    <i class="ti ti-home"></i> <span id="tx-nav-home">Home</span>
+  </div>
+  <div class="bnav-item" data-screen="s-navigate" onclick="go('s-navigate')">
+    <i class="ti ti-map-2"></i> <span id="tx-nav-navigate">Navigate</span>
+  </div>
+  <div class="bnav-item" data-screen="s-finder" onclick="go('s-finder')">
+    <i class="ti ti-search"></i> <span id="tx-nav-finder">Finder</span>
+  </div>
+  <div class="bnav-item" data-screen="s-sos" onclick="go('s-sos')">
+    <i class="ti ti-alert-triangle"></i> <span id="tx-nav-sos">SOS</span>
+  </div>
+  <div class="bnav-item" data-screen="s-history" onclick="go('s-history')">
+    <i class="ti ti-clock"></i> <span id="tx-nav-history">History</span>
+  </div>
+  <div class="bnav-item" data-screen="s-settings" onclick="go('s-settings')">
+    <i class="ti ti-settings"></i> <span id="tx-nav-settings">Settings</span>
+  </div>
+</nav>
+
+<!-- =========================================
+     GLOBAL VOICE ASSISTANT (hands-free control)
+     Fixed position, sibling to the screens, so it is
+     visible no matter which screen is active. Hidden
+     during onboarding by go() above.
+========================================= -->
+<div id="assistant-fab-wrap" class="hidden">
+  <button id="assistant-fab" type="button" onclick="assistantFabTap()" aria-label="Voice assistant">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M9 22h6"/></svg>
+    <span id="assistant-fab-dot"></span>
+  </button>
+</div>
+
+</div><!-- end .app -->
+
+
+  <!-- Main application logic -->
+  <script src="js/app.js"></script>
+
+  <!-- Global voice assistant -->
+  <script src="js/assistant.js"></script>
+
+  <!-- Route pill live-sync -->
+  <script src="js/route-sync.js"></script>
+
+  <!-- Offline SOS event queue -->
+  <script src="js/sos-queue.js"></script>
+</body>
+</html>

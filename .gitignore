@@ -1,0 +1,37 @@
+# Environment variables
+.env
+backend/.env
+
+# Virtual environments
+yolo_env/
+
+# Large model files
+vosk-model-en-in-0.5/
+*.pt
+
+# Secrets
+backend/service_account.json
+
+# Debug images
+backend/ocr_debug/
+
+# Editor settings
+.vscode/
+
+# Node
+node_modules/
+
+# Python
+__pycache__/
+*.pyc
+# Backend model files and debug data
+backend/models/
+backend/debug_frames/
+backend/ocr_debug/
+
+# Cloudflare executable
+backend/cloudflared.exe
+
+# Other sensitive configuration
+*.pem
+*.key
