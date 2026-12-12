@@ -1,6 +1,30 @@
 /* =====================================================
    TRANSLATIONS
 ===================================================== */
+
+// Backend base URL. Relative paths only work when this page is served by
+ // Flask on :5000. Opening via Live Server, Cursor preview, or file:// makes
+ // "/ping" hit the wrong origin and shows "Backend: not reachable" forever.
+var API_BASE = (function () {
+  try {
+    if (location.protocol === "file:") return "http://127.0.0.1:5000";
+    var host = location.hostname;
+    var port = String(location.port || "");
+    if ((host === "localhost" || host === "127.0.0.1") && port && port !== "5000") {
+      return "http://127.0.0.1:5000";
+    }
+  } catch (e) {}
+  return "";
+})();
+
+function apiUrl(path) {
+  if (!path) return API_BASE || "/";
+  if (/^https?:\/\//i.test(path)) return path;
+  return API_BASE + path;
+}
+window.apiUrl = apiUrl;
+window.API_BASE = API_BASE;
+
 const LANGS = {
 
   en: {
@@ -1102,7 +1126,7 @@ function _speakLocally(text, gen) {
 // Primary path: fetch real synthesized speech from the backend and play it.
 function _speakViaServer(text, langCode, gen) {
   ttsBusy = true;
-  fetch('/tts', {
+  fetch(apiUrl('/tts'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text: text, lang: langCode })
@@ -1126,13 +1150,13 @@ function _speakViaServer(text, langCode, gen) {
   });
 }
 
-function speak(text) {
+function speak(text, langCode) {
   if (!text) return;
   _ttsGen++; // invalidate any earlier in-flight speak() so it can't play late and overlap this one
   if (window.speechSynthesis) window.speechSynthesis.cancel();
   _ttsAudioEl.pause();
   ttsBusy = false;
-  _speakViaServer(text, currentLang, _ttsGen);
+  _speakViaServer(text, langCode || currentLang, _ttsGen);
 }
 
 // speakQueue: same as speak(), but does NOT stop whatever's currently
@@ -1141,7 +1165,23 @@ function speak(text) {
 // instead of interrupting each other.
 function speakQueue(text) {
   if (!text) return;
-  _ttsGen++; // still gets its own generation so a later speak()/speakQueue() can supersede it if needed
+  // If something is already speaking via Edge TTS, wait — don't start a
+  // second generation (that was swapping voices mid-sentence).
+  if (ttsBusy) {
+    var waitGen = _ttsGen;
+    var tries = 0;
+    var timer = setInterval(function() {
+      tries++;
+      if (!ttsBusy || tries > 40) {
+        clearInterval(timer);
+        if (waitGen !== _ttsGen && tries <= 40) return; // superseded by speak()
+        _ttsGen++;
+        _speakViaServer(text, currentLang, _ttsGen);
+      }
+    }, 150);
+    return;
+  }
+  _ttsGen++;
   _speakViaServer(text, currentLang, _ttsGen);
 }
 
@@ -1150,6 +1190,7 @@ function speakQueue(text) {
 ===================================================== */
 var _ocrWorker = null;
 var _ocrLastText = "";
+var _ocrLastLang = "";
 
 function camMode(mode) {
   document.getElementById("cam-detect").classList.toggle("on", mode === "detect");
@@ -1181,8 +1222,8 @@ function camMode(mode) {
     window.speechSynthesis.cancel(); // stop anything mid-sentence right now
     pill.textContent = "SCANNING TEXT";
     speak(t("speak-scan") || "Scanning for text");
-    // Delay slightly to let the pill update, then run OCR
-    setTimeout(runOcr, 400);
+    // Extra time for phone autofocus before we capture.
+    setTimeout(runOcr, 1100);
   } else if (mode === "currency") {
     dismissOcr();
     dismissColor();
@@ -1210,13 +1251,12 @@ async function runOcr() {
 
   try {
     var camVideo = document.getElementById("cam-video");
-    var data = await postFrameTo(
+    var data = await postOcrFrame(
       "/read-text?target_lang=" + encodeURIComponent(currentLang),
       camVideo
     );
     if (data) {
-      var text = (data.text || "").trim();
-      handleOcrResult(text);
+      handleOcrResult(data);
       return;
     }
     console.error("Flask /read-text: camera frame not ready yet");
@@ -1224,7 +1264,7 @@ async function runOcr() {
     console.error("Could not reach Flask /read-text — is the backend running on this origin?", e);
   }
 
-  handleOcrResult("");
+  handleOcrResult({ text: "" });
 }
 
 function showOcrSpinner() {
@@ -1238,7 +1278,7 @@ function showOcrSpinner() {
   noText.style.display = "none";
 }
 
-function handleOcrResult(text) {
+function handleOcrResult(data) {
   var overlay = document.getElementById("ocr-overlay");
   var spinner = document.getElementById("ocr-spinner");
   var resultBox = document.getElementById("ocr-result-box");
@@ -1247,16 +1287,30 @@ function handleOcrResult(text) {
 
   spinner.style.display = "none";
 
-  if (text && text.length > 1) {
+  // Accept either a string (legacy) or the full API payload.
+  var text = "";
+  var source = "";
+  var speakLang = currentLang;
+  if (typeof data === "string") {
+    text = data.trim();
+  } else if (data && typeof data === "object") {
+    text = (data.original_text || data.text || "").trim();
+    source = data.source || "";
+    speakLang = data.speak_lang || data.detected_lang || currentLang;
+  }
+
+  if (text && text.length > 0) {
     _ocrLastText = text;
+    _ocrLastLang = speakLang;
     document.getElementById("ocr-result-text").textContent = text;
+    document.getElementById("ocr-result-text").style.whiteSpace = "pre-wrap";
+    document.getElementById("ocr-result-text").style.textAlign = "left";
     resultBox.style.display = "block";
     noText.style.display = "none";
-    pill.textContent = "TEXT FOUND";
-    speak(text);
+    pill.textContent = (source === "google-vision" || source === "gemini") ? "TEXT (AI)" : "TEXT FOUND";
+    // Speak in the language of the page (Hindi / Marathi / English).
+    speak(text, speakLang);
 
-    // Log to Firestore if available — keep the FULL text (not truncated)
-    // so "Play again" from the Activity History screen can replay it.
     if (window.dbLogDetectedObject) {
       window.dbLogDetectedObject("text: " + text, null, true)
         .catch(function(e) { console.error("Firestore text log error:", e); });
@@ -1270,13 +1324,14 @@ function handleOcrResult(text) {
 }
 
 function speakOcrResult() {
-  if (_ocrLastText) speak(_ocrLastText);
+  if (_ocrLastText) speak(_ocrLastText, _ocrLastLang || currentLang);
 }
 
 function dismissOcr() {
   var overlay = document.getElementById("ocr-overlay");
   overlay.style.display = "none";
   _ocrLastText = "";
+  _ocrLastLang = "";
   var pill = document.getElementById("cam-pill");
   if (pill) pill.textContent = "LIVE VIEW";
   document.getElementById("cam-detect").classList.add("on");
@@ -1292,7 +1347,7 @@ async function runCurrency() {
 
   try {
     var camVideo = document.getElementById("cam-video");
-    var data = await postFrameTo("/recognize-currency", camVideo);
+    var data = await postFrameTo("/recognize-currency", camVideo, null, 0.92, 960);
     if (data) {
       handleCurrencyResult(data);
       return;
@@ -1325,25 +1380,33 @@ function handleCurrencyResult(data) {
   spinner.style.display = "none";
 
   if (data && data.status === "found") {
-    var amountText = "₹" + data.value;
-    var confidencePct = data.confidence != null ? Math.round(data.confidence * 100) + "% confidence" : "";
-    // Flag OCR-fallback guesses so the user knows it's less certain than
-    // the trained-model path.
-    var sourceNote = data.source === "ocr-fallback" ? " · low-confidence guess" : "";
-    var typeLabel  = data.type === "coin" ? "coin" : "note";
+    var items = (data.items && data.items.length) ? data.items : [{
+      value: data.value, type: data.type, confidence: data.confidence, source: data.source
+    }];
+    var lines = items.map(function(it) {
+      return "₹" + it.value + " " + (it.type === "coin" ? "coin" : "note");
+    });
+    var amountText = lines.join(" + ");
+    var sources = items.map(function(it) { return it.source; }).filter(Boolean);
+    var usedColor = sources.indexOf("color-fallback") >= 0;
+    var sub = items.length > 1
+      ? (items.length + " items · total ₹" + (data.total != null ? data.total : ""))
+      : ((data.confidence != null ? Math.round(data.confidence * 100) + "% confidence" : "") +
+         (usedColor ? " · color match" : ""));
 
-    document.getElementById("currency-result-label").textContent = data.type === "coin" ? "Coin detected" : "Note detected";
-    document.getElementById("currency-result-text").textContent = amountText + " " + typeLabel;
-    document.getElementById("currency-result-sub").textContent  = confidencePct + sourceNote;
+    document.getElementById("currency-result-label").textContent =
+      items.length > 1 ? "Currency detected" : (items[0].type === "coin" ? "Coin detected" : "Note detected");
+    document.getElementById("currency-result-text").textContent = amountText;
+    document.getElementById("currency-result-sub").textContent  = sub;
     resultBox.style.display = "block";
     noResult.style.display  = "none";
-    pill.textContent = data.type === "coin" ? "COIN FOUND" : "NOTE FOUND";
+    pill.textContent = items.length > 1 ? "MULTI FOUND" : (items[0].type === "coin" ? "COIN FOUND" : "NOTE FOUND");
 
-    _currencyLastMessage = data.message || (data.value + " rupee " + typeLabel + " detected");
+    _currencyLastMessage = data.message || (amountText + " detected");
     speak(_currencyLastMessage);
 
     if (window.dbLogDetectedObject) {
-      window.dbLogDetectedObject("currency: ₹" + data.value, null, true)
+      window.dbLogDetectedObject("currency: " + amountText, null, true)
         .catch(function(e) { console.error("Firestore currency log error:", e); });
     }
   } else {
@@ -1379,7 +1442,10 @@ async function runColor() {
     var camVideo = document.getElementById("cam-video");
     var data = await postFrameTo(
       "/recognize-color?target_lang=" + encodeURIComponent(currentLang),
-      camVideo
+      camVideo,
+      null,
+      0.85,
+      800
     );
     if (data) {
       handleColorResult(data);
@@ -1413,21 +1479,24 @@ function handleColorResult(data) {
   spinner.style.display = "none";
 
   if (data && data.status === "found") {
-    var colorText = data.color_translated || data.color || "";
-    if (data.pattern_translated) colorText += ", " + data.pattern_translated;
+    // AI caption is the final user-facing color result.
+    var colorText = data.display_text || data.ai_analysis || data.message ||
+      ((data.tone_translated ? data.tone_translated + " " : "") + (data.color_translated || data.color || ""));
 
     document.getElementById("color-result-text").textContent = colorText;
     var swatch = document.getElementById("color-result-swatch");
     if (swatch) swatch.style.background = data.hex || "#ccc";
 
-    var distNote = data.color_match_distance != null ? "match distance " + data.color_match_distance : "";
-    document.getElementById("color-result-sub").textContent = distNote;
+    var subParts = [];
+    if (data.source === "ai") subParts.push("AI color analysis");
+    if (data.roi_source === "person-torso") subParts.push("From clothing area");
+    document.getElementById("color-result-sub").textContent = subParts.join(" · ");
 
     resultBox.style.display = "block";
     noResult.style.display  = "none";
-    pill.textContent = "COLOR FOUND";
+    pill.textContent = "AI COLOR";
 
-    _colorLastMessage = data.message || (colorText + " detected");
+    _colorLastMessage = data.message || colorText;
     speak(_colorLastMessage);
 
     if (window.dbLogDetectedObject) {
@@ -1469,11 +1538,9 @@ function dismissColor() {
 var _sceneLastMessage   = "";
 var _sceneLoopTimer     = null;
 var _sceneFetchInFlight = false;
-var SCENE_CAPTION_INTERVAL_MS = 5000; // was 9000 — BLIP captioning is the heaviest
-                                       // call in the app, so this is the floor
-                                       // before it starts queuing up behind itself
-                                       // on a slower machine (watch _sceneFetchInFlight
-                                       // in the console if you push this lower)
+var SCENE_CAPTION_INTERVAL_MS = 6000; // lighter BLIP path; slightly slower cadence
+                                       // so captions finish before the next poll piles up
+                                       // (watch _sceneFetchInFlight if you push this lower)
 
 // Scene speech now fires directly off each new caption arriving in
 // handleSceneResult() (see _pendingSceneSpeech below), not off a count of
@@ -2065,7 +2132,7 @@ function openSavedPlace(id, defaultName) {
 
     // Upgrade the coordinate label to a readable address in the background —
     // navigation itself never depends on this, only the subtitle text does.
-    fetch("/reverse-geocode?lat=" + lat + "&lng=" + lng)
+    fetch(apiUrl("/reverse-geocode?lat=" + lat + "&lng=" + lng))
       .then(function(res) { return res.json(); })
       .then(function(data) {
         if (data && data.short_address) {
@@ -2164,7 +2231,7 @@ function openNearbyCategory(query, label) {
 
   function withCoords(lat, lng) {
     if (!lastKnownCoords) lastKnownCoords = { lat: lat, lng: lng };
-    fetch("/nearby?lat=" + lat + "&lng=" + lng + "&query=" + query + "&radius=2000")
+    fetch(apiUrl("/nearby?lat=" + lat + "&lng=" + lng + "&query=" + query + "&radius=2000"))
       .then(function(res) { return res.json(); })
       .then(function(data) { renderNearbyResults(label, data.places || []); })
       .catch(function(err) {
@@ -2281,7 +2348,7 @@ function _startSosLiveTracking(sessionId) {
   _stopSosLiveTracking();
   if (!navigator.geolocation) return;
   _sosWatchId = navigator.geolocation.watchPosition(function(pos) {
-    fetch("/live-location/update/" + sessionId, {
+    fetch(apiUrl("/live-location/update/" + sessionId), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude })
@@ -2330,7 +2397,7 @@ async function triggerSOS() {
     var sessionId = null;
     if (typeof isOnline === "undefined" || isOnline) {
       try {
-        var liveRes = await fetch("/live-location/start", {
+        var liveRes = await fetch(apiUrl("/live-location/start"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ lat: lat, lng: lng, name: userName || "" })
@@ -2349,7 +2416,7 @@ async function triggerSOS() {
     var sentOk = false;
     if (typeof isOnline === "undefined" || isOnline) {
       try {
-        var res = await fetch("/send-sos", {
+        var res = await fetch(apiUrl("/send-sos"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -2426,7 +2493,7 @@ async function searchPlace(query, lat, lng) {
   // lat/lng (when available) bias results toward places near the user —
   // without this, a common place name can resolve to the wrong match
   // anywhere in the world.
-  var url = "/search?query=" + encodeURIComponent(query);
+  var url = apiUrl("/search?query=" + encodeURIComponent(query));
   if (lat != null && lng != null) url += "&lat=" + lat + "&lng=" + lng;
   try {
     const res = await fetch(url);
@@ -2442,7 +2509,7 @@ async function searchPlace(query, lat, lng) {
 }
 
 async function fetchAutocomplete(query, lat, lng) {
-  var url = "/autocomplete?input=" + encodeURIComponent(query);
+  var url = apiUrl("/autocomplete?input=" + encodeURIComponent(query));
   if (lat != null && lng != null) url += "&lat=" + lat + "&lng=" + lng;
   try {
     const res = await fetch(url);
@@ -2756,8 +2823,8 @@ async function startGPSNavigation(destName, destLat, destLng) {
     // directly from the browser — the public OSRM demo server disallows
     // production client-side use and blocks/rate-limits it, which is why
     // "Starting navigation" used to silently fail.
-    const url = "/route?start_lat=" + lat + "&start_lon=" + lng +
-                "&end_lat=" + destLat + "&end_lon=" + destLng;
+    const url = apiUrl("/route?start_lat=" + lat + "&start_lon=" + lng +
+                "&end_lat=" + destLat + "&end_lon=" + destLng);
     try {
       const res = await fetch(url);
       const data = await res.json();
@@ -3398,7 +3465,7 @@ function setLang(lang) {
   /* Tell the Flask backend so live detection announcements and read-text
      translation switch to the new language too — without this call the
      backend keeps using whatever language it last had (English by default). */
-  fetch("/settings/language", {
+  fetch(apiUrl("/settings/language"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ language: lang })
@@ -3433,6 +3500,7 @@ window.onload = function() {
 // ── Backend connection status badge ─────────────────────────────────────────
 // Shows a small pill at the top of the page so you can always tell if Flask
 // is reachable.  Green = connected, Red = not reachable.
+// Health is driven ONLY by /ping — never by camera errors or slow /detect.
 (function injectStatusBadge() {
   var badge = document.createElement('div');
   badge.id = 'backend-status';
@@ -3447,29 +3515,68 @@ window.onload = function() {
   document.addEventListener('DOMContentLoaded', function() {
     document.body.appendChild(badge);
   });
-  // Also try appending immediately in case DOM is ready
   if (document.body) document.body.appendChild(badge);
 })();
 
-function setBackendStatus(ok) {
+function setBackendStatus(ok, detail) {
   var badge = document.getElementById('backend-status');
   if (!badge) return;
   if (ok) {
     badge.style.background = '#e3f8ec';
     badge.style.color      = '#1f9d57';
-    badge.textContent      = '⬤  Backend: connected';
+    badge.textContent      = detail || '⬤  Backend: connected';
   } else {
     badge.style.background = '#fce6e6';
     badge.style.color      = '#d83a3a';
-    badge.textContent      = '⬤  Backend: not reachable — check the backend server is running';
+    badge.textContent      = detail || '⬤  Backend: not reachable — open http://127.0.0.1:5000';
   }
 }
 
+var _backendFailStreak = 0;
+var _backendHealthTimer = null;
+
+function checkBackendHealth() {
+  var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, 4000) : null;
+  fetch(apiUrl("/ping"), { signal: ctrl ? ctrl.signal : undefined, cache: "no-store" })
+    .then(function(r) {
+      if (!r.ok) throw new Error("ping " + r.status);
+      return r.json();
+    })
+    .then(function(data) {
+      _backendFailStreak = 0;
+      var ready = data && data.models_ready;
+      setBackendStatus(true, ready
+        ? "⬤  Backend: connected"
+        : "⬤  Backend: connected (models warming…)");
+    })
+    .catch(function() {
+      _backendFailStreak += 1;
+      // Require 2 misses so a single slow tick doesn't flash red.
+      if (_backendFailStreak >= 2) setBackendStatus(false);
+    })
+    .finally(function() {
+      if (timer) clearTimeout(timer);
+    });
+}
+
+function startBackendHealthCheck() {
+  if (_backendHealthTimer) return;
+  checkBackendHealth();
+  _backendHealthTimer = setInterval(checkBackendHealth, 3000);
+}
+
+// Start health checks as soon as the script loads (don't wait for Detect mode).
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", startBackendHealthCheck);
+} else {
+  startBackendHealthCheck();
+}
+
 // ── Object detection polling ─────────────────────────────────────────────────
-// IMPORTANT: Use a RELATIVE URL ("/detect") so this works when the page is
-// served by Flask at http://127.0.0.1:5000.
-// Opening index.html directly as a file:// URL will NOT work — the browser
-// blocks cross-origin fetch to localhost for security reasons.
+// IMPORTANT: Use apiUrl("/detect") so this works from Flask (:5000) AND from
+// Live Server / preview on another port (API_BASE points at :5000).
+// Opening index.html as file:// also works via API_BASE.
 // Keep track of what we last spoke so we don't repeat the same alert every
 // poll (which would also block/overlap speech and feel "stuck").
 var _lastSpokenLabel = null;
@@ -3571,7 +3678,7 @@ function ensureCameraStream() {
   if (_cameraStreamPromise) return _cameraStreamPromise;
 
   _cameraStreamPromise = navigator.mediaDevices.getUserMedia({
-    video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
+    video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
     audio: false
   }).then(function(stream) {
     _cameraStream = stream;
@@ -3581,8 +3688,19 @@ function ensureCameraStream() {
     if (finderVideo) finderVideo.srcObject = stream;
     return stream;
   }).catch(function(err) {
+    // Mobile/ngrok: fall back to any camera if rear camera isn't available.
+    console.warn("[Camera] environment camera failed, trying default:", err);
+    return navigator.mediaDevices.getUserMedia({ video: true, audio: false }).then(function(stream) {
+      _cameraStream = stream;
+      var camVideo    = document.getElementById("cam-video");
+      var finderVideo = document.getElementById("finder-video");
+      if (camVideo)    camVideo.srcObject    = stream;
+      if (finderVideo) finderVideo.srcObject = stream;
+      return stream;
+    });
+  }).catch(function(err) {
     console.error("[Camera] getUserMedia failed — camera permission denied or unavailable:", err);
-    setBackendStatus(false);
+    // Camera failure is NOT a backend failure — leave health badge alone.
     _cameraStreamPromise = null;
     return null;
   });
@@ -3613,8 +3731,62 @@ function captureFrameBlob(videoEl, quality, maxSide) {
     var canvas = document.getElementById("cam-canvas") || document.createElement("canvas");
     canvas.width  = outW;
     canvas.height = outH;
-    canvas.getContext("2d").drawImage(videoEl, 0, 0, outW, outH);
+    var ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(videoEl, 0, 0, outW, outH);
     canvas.toBlob(function(blob) { resolve(blob); }, "image/jpeg", quality || 0.7);
+  });
+}
+
+function captureOcrSnapshot(videoEl) {
+  return new Promise(function(resolve) {
+    if (!videoEl || !videoEl.videoWidth) { resolve(null); return; }
+    var srcW = videoEl.videoWidth, srcH = videoEl.videoHeight;
+    var scale = Math.min(1, 1920 / Math.max(srcW, srcH));
+    var outW = Math.round(srcW * scale);
+    var outH = Math.round(srcH * scale);
+    var canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    var ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(videoEl, 0, 0, outW, outH);
+    var sw = Math.min(outW, 180), sh = Math.min(outH, 180);
+    var sample = ctx.getImageData(0, 0, sw, sh).data;
+    var mean = 0, n = 0;
+    for (var i = 0; i < sample.length; i += 4) {
+      mean += 0.299 * sample[i] + 0.587 * sample[i + 1] + 0.114 * sample[i + 2];
+      n++;
+    }
+    mean = n ? mean / n : 0;
+    var variance = 0;
+    for (var j = 0; j < sample.length; j += 4) {
+      var g = 0.299 * sample[j] + 0.587 * sample[j + 1] + 0.114 * sample[j + 2] - mean;
+      variance += g * g;
+    }
+    canvas.toBlob(function(blob) {
+      resolve({ blob: blob, sharpness: n ? variance / n : 0 });
+    }, "image/jpeg", 0.97);
+  });
+}
+
+function postOcrFrame(url, videoEl) {
+  return captureOcrSnapshot(videoEl).then(function(first) {
+    return new Promise(function(resolve) { setTimeout(resolve, 280); }).then(function() {
+      return captureOcrSnapshot(videoEl).then(function(second) {
+        var picked = first;
+        if (second && (!first || second.sharpness > (first.sharpness || 0))) picked = second;
+        if (!picked || !picked.blob) return null;
+        var formData = new FormData();
+        formData.append("frame", picked.blob, "frame.jpg");
+        return fetch(apiUrl(url), { method: "POST", body: formData }).then(function(res) {
+          if (!res.ok) throw new Error(url + " returned " + res.status);
+          return res.json();
+        });
+      });
+    });
   });
 }
 
@@ -3631,7 +3803,10 @@ function postFrameTo(url, videoEl, extraFields, quality, maxSide) {
         formData.append(key, extraFields[key]);
       });
     }
-    return fetch(url, { method: "POST", body: formData }).then(function(res) { return res.json(); });
+    return fetch(apiUrl(url), { method: "POST", body: formData }).then(function(res) {
+      if (!res.ok) throw new Error(url + " returned " + res.status);
+      return res.json();
+    });
   });
 }
 
@@ -3640,12 +3815,7 @@ var _detectIntervalId = null;
 function startDetection() {
   if (_detectIntervalId) return; // already running — don't stack a second interval
 
-  // Quick ping first to show connection status immediately
-  fetch("/ping")
-    .then(function(r) { return r.json(); })
-    .then(function() { setBackendStatus(true); })
-    .catch(function() { setBackendStatus(false); });
-
+  startBackendHealthCheck();
   ensureCameraStream();
 
   _detectIntervalId = setInterval(function() {
@@ -3660,11 +3830,11 @@ function startDetection() {
 
     var camVideo = document.getElementById("cam-video");
     var captureTs = Date.now();
-    postFrameTo("/detect", camVideo)
+    postFrameTo("/detect", camVideo, null, 0.65, 480)
       .then(function(data) {
         _detectFetchInFlight = false;
         if (!data) return; // camera not ready yet this tick — try again next interval
-        setBackendStatus(true);
+        // Do not drive the health badge from /detect — only /ping does that.
 
         var detections = (data.detections || []).slice();
 
@@ -3745,12 +3915,11 @@ function startDetection() {
       })
       .catch(function(err) {
         _detectFetchInFlight = false;
-        setBackendStatus(false);
-        console.log("Backend not connected:", err);
+        // Slow/failed detect must not flip the badge — health uses /ping only.
+        console.log("Detect request failed:", err);
       });
-  }, 400); // poll roughly every 0.4s (was 0.7s) — faster detection cadence,
-           // still backed by the fast in-memory cache on /detect so this
-           // doesn't add real load on the backend
+  }, 550); // poll ~1.8×/s — smaller frames + lighter backend keep latency low
+            // without stacking requests (_detectFetchInFlight still guards)
 }
 
 // Stops the /detect polling loop entirely (not just pausing announcements —

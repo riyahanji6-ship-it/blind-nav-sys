@@ -1,0 +1,17 @@
+flask
+flask-cors
+pillow
+opencv-python
+pytesseract
+pyttsx3
+requests
+numpy
+ultralytics
+torch
+langdetect
+deep-translator
+edge-tts
+matplotlib
+transformers
+python-dotenv
+waitress

@@ -24,3 +24,14 @@ node_modules/
 # Python
 __pycache__/
 *.pyc
+# Backend model files and debug data
+backend/models/
+backend/debug_frames/
+backend/ocr_debug/
+
+# Cloudflare executable
+backend/cloudflared.exe
+
+# Other sensitive configuration
+*.pem
+*.key
