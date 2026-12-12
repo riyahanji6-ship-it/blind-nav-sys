@@ -15,7 +15,7 @@ env/
 # Vosk model files
 vosk-model-en-in-0.5/
 
-# Ignore all YOLO model files by default
+# Ignore YOLO models by default
 *.pt
 
 # Include only the seven required WalkAssist models
