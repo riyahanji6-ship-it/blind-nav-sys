@@ -1,37 +1,48 @@
-# Environment variables
+
+# Environment variables and secrets
 .env
 backend/.env
+backend/service_account.json
+*.pem
+*.key
 
 # Virtual environments
 yolo_env/
+venv/
+.venv/
+env/
 
-# Large model files
+# Vosk model files
 vosk-model-en-in-0.5/
+
+# Ignore all YOLO model files by default
 *.pt
 
-# Secrets
-backend/service_account.json
+# Include only the seven required WalkAssist models
+!backend/models/
+backend/models/*.pt
+!backend/models/yolov8n.pt
+!backend/models/best_signs_v1.pt
+!backend/models/tree-door.pt
+!backend/models/best_v3.pt
+!backend/models/road_damage_best.pt
+!backend/models/currency.pt
+!backend/models/best_1.pt
 
-# Debug images
+# Debug images and data
 backend/ocr_debug/
+backend/debug_frames/
 
 # Editor settings
 .vscode/
 
-# Node
+# Node dependencies
 node_modules/
 
-# Python
+# Python cache
 __pycache__/
 *.pyc
-# Backend model files and debug data
-backend/models/
-backend/debug_frames/
-backend/ocr_debug/
+*.pyo
 
 # Cloudflare executable
 backend/cloudflared.exe
-
-# Other sensitive configuration
-*.pem
-*.key
