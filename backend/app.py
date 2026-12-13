@@ -3,7 +3,6 @@ from flask_cors import CORS
 from PIL import Image
 import cv2
 import pytesseract
-import pyttsx3
 import threading
 import time
 import random
@@ -17,40 +16,137 @@ import unicodedata
 import asyncio
 import requests
 import numpy as np
-from ultralytics import YOLO
-import torch
+# Heavy AI libraries are imported only when an AI feature is requested.
+torch = None
+YOLO = None
+_TORCH_DEVICE = "cpu"
+_TORCH_READY = False
 from langdetect import detect as _langdetect_detect, DetectorFactory as _LangDetectorFactory, LangDetectException
 from deep_translator import GoogleTranslator
-import edge_tts
-from matplotlib.colors import XKCD_COLORS
+
+
 try:
     import edge_tts
     _EDGE_TTS_AVAILABLE = True
 except ImportError:
-    _EDGE_TTS_AVAILABLE = False    
-try:
-    from transformers import BlipProcessor, BlipForConditionalGeneration
-    _BLIP_AVAILABLE = True
-except ImportError:
-    _BLIP_AVAILABLE = False
-
-try:
-    from transformers import TrOCRProcessor, VisionEncoderDecoderModel
-    _TROCR_AVAILABLE = True
-except ImportError:
-    _TROCR_AVAILABLE = False
-
-from PIL import Image
+    edge_tts = None
+    _EDGE_TTS_AVAILABLE = False
 
 import config
+# Lazy AI library initialization
+torch = None
+YOLO = None
 
+
+BlipProcessor = None
+BlipForConditionalGeneration = None
+TrOCRProcessor = None
+VisionEncoderDecoderModel = None
+
+# Transformers models are imported only when first needed.
+_BLIP_AVAILABLE = True
+_TROCR_AVAILABLE = True
+_TRANSFORMERS_READY = False
+_TRANSFORMERS_LOCK = threading.Lock()
+
+
+def _ensure_transformers_loaded():
+    global BlipProcessor, BlipForConditionalGeneration
+    global TrOCRProcessor, VisionEncoderDecoderModel
+    global _BLIP_AVAILABLE, _TROCR_AVAILABLE
+    global _TRANSFORMERS_READY
+
+    if _TRANSFORMERS_READY:
+        return True
+
+    with _TRANSFORMERS_LOCK:
+        if _TRANSFORMERS_READY:
+            return True
+
+        try:
+            from transformers import (
+                BlipProcessor as _BlipProcessor,
+                BlipForConditionalGeneration as _BlipForConditionalGeneration,
+                TrOCRProcessor as _TrOCRProcessor,
+                VisionEncoderDecoderModel as _VisionEncoderDecoderModel
+            )
+
+            BlipProcessor = _BlipProcessor
+            BlipForConditionalGeneration = _BlipForConditionalGeneration
+            TrOCRProcessor = _TrOCRProcessor
+            VisionEncoderDecoderModel = _VisionEncoderDecoderModel
+
+            _TRANSFORMERS_READY = True
+            return True
+
+        except Exception as e:
+            _BLIP_AVAILABLE = False
+            _TROCR_AVAILABLE = False
+            print(f"[Transformers] Initialization failed: {e}")
+            return False
+
+
+_TORCH_DEVICE = "cpu"
+_TORCH_READY = False
+
+_TORCH_LOCK = threading.Lock()
+
+
+def _ensure_torch_loaded():
+    global torch, _TORCH_DEVICE, _TORCH_READY
+
+    if _TORCH_READY:
+        return True
+
+    with _TORCH_LOCK:
+        if _TORCH_READY:
+            return True
+
+        try:
+            import torch as _torch
+
+            _torch.set_num_threads(
+                max(1, int(os.getenv("TORCH_NUM_THREADS", "4" if os.name == "nt" else "1")))
+            )
+            torch = _torch
+
+            _TORCH_DEVICE = (
+                "cuda" if torch.cuda.is_available() else "cpu"
+            )
+
+            _TORCH_READY = True
+            print(f"[Device] Running inference on: {_TORCH_DEVICE}")
+            return True
+
+        except Exception as e:
+            print(f"[Torch] Initialization failed: {e}")
+            return False
+
+
+def _ensure_yolo_loaded():
+    global YOLO
+
+    if YOLO is not None:
+        return True
+
+    if not _ensure_torch_loaded():
+        return False
+
+    try:
+        from ultralytics import YOLO as _YOLO
+        YOLO = _YOLO
+        return True
+
+    except Exception as e:
+        print(f"[YOLO] Initialization failed: {e}")
+        return False
 _LangDetectorFactory.seed = 0  
 
-_CPU_COUNT = os.cpu_count() or 4
-torch.set_num_threads(max(1, _CPU_COUNT - 2))
-
-_TORCH_DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-print(f"[Device] Running inference on: {_TORCH_DEVICE}")
+# PyTorch is loaded only when an AI feature needs it.
+# This keeps startup memory usage lower on Render Free.
+_CPU_COUNT = os.cpu_count() or 2
+_TORCH_DEVICE = "cpu"
+print("[Device] PyTorch will initialize lazily when required.")
 
 BACKEND_DIR  = config.BACKEND_DIR
 FRONTEND_DIR = config.FRONTEND_DIR
@@ -81,20 +177,36 @@ _MODEL_LOCK = threading.Lock()
 
 
 def _load_yolo(key, path, warmup_shape=(480, 480, 3)):
-    """Load (or return cached) YOLO model. Thread-safe, loads at most once."""
+    """Load and cache a YOLO model only when first required."""
+
     if key in _MODEL_CACHE:
         return _MODEL_CACHE[key]
+
     with _MODEL_LOCK:
         if key in _MODEL_CACHE:
             return _MODEL_CACHE[key]
+
         try:
+            if not _ensure_yolo_loaded():
+                print(f"[Models] YOLO unavailable. Skipping '{key}'.")
+                return None
+
             print(f"[Models] Loading '{key}' model (first use)...")
+
             m = YOLO(path)
-            m(np.zeros(warmup_shape, dtype="uint8"), device=_TORCH_DEVICE, verbose=False)
+
+            m(
+                np.zeros(warmup_shape, dtype="uint8"),
+                device=_TORCH_DEVICE,
+                verbose=False
+            )
+
             print(f"[Models] '{key}' model ready.")
+
         except Exception as e:
             print(f"[Models] Could not load '{key}' model: {e}")
             m = None
+
         _MODEL_CACHE[key] = m
         return m
 
@@ -373,10 +485,6 @@ def _hex_to_lab(hex_str):
     r, g, b = int(hex_str[0:2], 16), int(hex_str[2:4], 16), int(hex_str[4:6], 16)
     return _rgb_to_lab((r, g, b))
 
-XKCD_LAB = {
-    name.replace('xkcd:', ''): _hex_to_lab(hexcode)
-    for name, hexcode in XKCD_COLORS.items()
-}
 
 # Precompute everyday palette as float arrays for vectorized matching.
 _CHROMATIC_NAMES = list(CHROMATIC_REFERENCE_LAB.keys())
@@ -928,7 +1036,7 @@ YOLO_IMGSZ_GENERAL = 480
 YOLO_IMGSZ_SECONDARY = 416
 YOLO_IMGSZ_POTHOLE = 480
 
-_clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+
 
 FOCAL_LENGTH_PX = 600
 # Client detect frames are typically ~480px tall; scale focal so distances
@@ -1663,66 +1771,95 @@ def recognize_currency_route():
 
 
 import queue as _queue
+import platform
 
 _speech_queue = _queue.Queue()
 
 _VOICE_ID_BY_LANG = {}
 _warned_missing_voice_for = set()
 
+_LOCAL_TTS_AVAILABLE = False
+
 
 def _discover_voice_ids():
-    probe = pyttsx3.init('sapi5')
-    try:
-        voices = probe.getProperty('voices')
-    finally:
-        probe.stop()
+    global _LOCAL_TTS_AVAILABLE
 
-    keyword_map = {
-        "hi": ("hi-in", "hindi", "heera", "hemant"),
-        "mr": ("mr-in", "marathi"),
-    }
-    found = {}
-    for voice in voices:
-        haystack = f"{voice.id} {getattr(voice, 'name', '')}".lower()
-        for lang, keywords in keyword_map.items():
-            if lang not in found and any(k in haystack for k in keywords):
-                found[lang] = voice.id
-    return found
+    if platform.system() != "Windows":
+        print("[TTS] Local pyttsx3 disabled on non-Windows platform.")
+        return {}
+
+    try:
+        import pyttsx3
+        probe = pyttsx3.init("sapi5")
+        voices = probe.getProperty("voices")
+
+        result = {}
+
+        for voice in voices:
+            name = (voice.name or "").lower()
+
+            if "hindi" in name:
+                result["hi"] = voice.id
+            elif "marathi" in name:
+                result["mr"] = voice.id
+
+        probe.stop()
+        _LOCAL_TTS_AVAILABLE = True
+
+        return result
+
+    except Exception as e:
+        print(f"[TTS] Local voice discovery failed: {e}")
+        return {}
 
 
 _VOICE_ID_BY_LANG = _discover_voice_ids()
-for _lang in ("hi", "mr"):
-    if _lang in _VOICE_ID_BY_LANG:
-        print(f"TTS voice found for '{_lang}': {_VOICE_ID_BY_LANG[_lang]}")
-    else:
-        print(f"TTS: no installed SAPI5 voice found for '{_lang}'.")
 
 
 def _tts_worker():
-    engine = pyttsx3.init('sapi5')
-    default_voice = engine.getProperty('voice')
-    while True:
-        item = _speech_queue.get()
-        if item is None:
-            continue
-        text, lang = item
-        voice_id = _VOICE_ID_BY_LANG.get(lang, default_voice)
-        try:
-            engine.setProperty('voice', voice_id)
-        except Exception:
-            pass
-        engine.say(text)
-        engine.runAndWait()
+    try:
+        import pyttsx3
+        engine = pyttsx3.init("sapi5")
+        default_voice = engine.getProperty("voice")
 
-threading.Thread(target=_tts_worker, daemon=True).start()
+        while True:
+            item = _speech_queue.get()
+
+            if item is None:
+                continue
+
+            text, lang = item
+
+            voice_id = _VOICE_ID_BY_LANG.get(lang)
+
+            engine.setProperty(
+                "voice",
+                voice_id or default_voice
+            )
+
+            engine.say(text)
+            engine.runAndWait()
+
+    except Exception as e:
+        print(f"[TTS] Local speech worker stopped: {e}")
+
+
+if _LOCAL_TTS_AVAILABLE:
+    threading.Thread(
+        target=_tts_worker,
+        daemon=True
+    ).start()
 
 
 def queue_speech(text, lang=None):
+    if not _LOCAL_TTS_AVAILABLE:
+        return
+
     if lang is None:
         lang = _app_language
+
     if text:
         _speech_queue.put((text, lang))
-
 
 def queue_detection_messages(detections, max_items=3):
     while not _speech_queue.empty():
@@ -2536,7 +2673,14 @@ def _ensure_trocr_loaded():
         return True
     if _trocr_load_error is not None:
         return False
-
+    if not _ensure_torch_loaded():
+        _trocr_load_error = "PyTorch could not be initialized."
+        print(f"[TrOCR] {_trocr_load_error}")
+        return False
+    if not _ensure_transformers_loaded():
+        _trocr_load_error = "Transformers could not be initialized."
+        print(f"[TrOCR] {_trocr_load_error}")
+        return False
     if not _TROCR_AVAILABLE:
         _trocr_load_error = (
             "Handwriting OCR needs the 'transformers' package. "
@@ -2965,7 +3109,16 @@ def _ensure_blip_loaded():
         return True
     if _blip_load_error is not None:
         return False
+    if not _ensure_torch_loaded():
+        _blip_load_error = "PyTorch could not be initialized."
+        print(f"[Scene] {_blip_load_error}")
+        return False
 
+    if not _ensure_transformers_loaded():
+        _blip_load_error = "Transformers could not be initialized."
+        print(f"[Scene] {_blip_load_error}")
+        return False
+    
     if not _BLIP_AVAILABLE:
         _blip_load_error = (
             "Scene description needs the 'transformers' and 'pillow' packages. "
@@ -3049,7 +3202,7 @@ def _generate_scene_caption(frame, max_new_tokens=32):
         return "__no_camera_view__"
 
     h, w = frame.shape[:2]
-    max_side = 480
+    max_side = 384
     if max(h, w) > max_side:
         scale = max_side / max(h, w)
         frame = cv2.resize(frame, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
@@ -3058,13 +3211,13 @@ def _generate_scene_caption(frame, max_new_tokens=32):
     image = Image.fromarray(rgb_frame)
 
     # Conditional captioning gives clearer, more useful scene sentences.
-    prompt = "a clear photo showing"
+    prompt ="A scene showing"
     inputs = _blip_processor(images=image, text=prompt, return_tensors="pt").to(_TORCH_DEVICE)
-    num_beams = 3 if _TORCH_DEVICE == "cuda" else 2
+    num_beams = 2 if _TORCH_DEVICE == "cuda" else 2
     with torch.inference_mode():
         output_ids = _blip_model.generate(
             **inputs,
-            max_new_tokens=max_new_tokens,
+            max_new_tokens=min(max_new_tokens, 45),
             num_beams=num_beams,
             do_sample=False,
             repetition_penalty=1.35,
